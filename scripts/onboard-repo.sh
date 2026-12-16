@@ -2,17 +2,21 @@
 # Onboard a repository for signing. Runs on your machine with gh logged in as the repository
 # admin; the signing host itself never gets an admin token.
 #
-#   CODESIGN_HOST=<host> scripts/onboard-repo.sh <owner/repo> [workflow]
+#   CODESIGN_HOST=<host> scripts/onboard-repo.sh [--no-attestation] <owner/repo> [workflow]
 #
 # 1. Repository settings: fork PR workflows need approval for all external contributors;
 #    environment "codesign" with you as required reviewer, deployments from tags "v*" only.
 # 2. Signing host, over SSH (asks for your sudo password): codesign-add-repo adds the
 #    allowlist entry and, if the repository has no codesign runner yet, registers one. The
 #    single-use registration token is fetched here and copied to the clipboard for its prompt.
+# --no-attestation: a private repository on a plan without artifact attestations (GitHub Free,
+# Pro, Team); sign-pending then signs without build provenance, see docs/architecture.md.
 # Safe to re-run.
 set -euo pipefail
 
 usage() { sed -n '5s/^#   //p' "$0" >&2; exit 2; }
+args=()
+if [[ ${1:-} == --no-attestation ]]; then args+=(--no-attestation); shift; fi
 [[ $# -ge 1 && $# -le 2 ]] || usage
 repo=$1 workflow=${2:-.github/workflows/release.yml}
 : "${CODESIGN_HOST:?set CODESIGN_HOST to the signing host}"
@@ -46,11 +50,10 @@ if ! gh api "repos/$repo/environments/codesign/deployment-branch-policies" \
 fi
 echo "✓ environment codesign: you as required reviewer, tags v* only"
 
-args=()
 if gh api "repos/$repo/actions/runners" \
         --jq '.runners[] | select(any(.labels[]; .name == "codesign")) | .name' | grep -q .; then
     echo "✓ codesign runner already registered"
-    args=(--no-runner)
+    args+=(--no-runner)
 else
     token=$(gh api -X POST "repos/$repo/actions/runners/registration-token" --jq .token)
     if command -v clip.exe >/dev/null; then

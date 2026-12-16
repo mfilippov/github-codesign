@@ -13,6 +13,13 @@ inputs:
     description: SHA256 of the signing certificate (DER), as for osslsigncode -require-leaf-hash.
     # SSL.com OV code signing, CN=Mikhail Filippov, valid until 2027-09-03.
     default: sha256:570888b9c4b5d37296f531c84b18f2c8da1521950c816fa7e197d05011ad2d3b
+  require-attestation:
+    description: >
+      'true' (default): every unsigned file must have build provenance from signer-workflow at
+      this commit, built on a GitHub-hosted runner. 'false' for a private repository on a plan
+      without artifact attestations (GitHub Free, Pro, Team): only the signature and the bytes
+      are checked. Keep it in step with require_attestation in the sign-pending allowlist.
+    default: 'true'
   signer-workflow:
     description: Workflow that must have attested the unsigned build (default this workflow).
     default: ''
@@ -28,5 +35,6 @@ runs:
         UNSIGNED: ${{ inputs.unsigned }}
         LEAF_HASH: ${{ inputs.leaf-hash }}
         SIGNER_WORKFLOW: ${{ inputs.signer-workflow }}
+        REQUIRE_ATTESTATION: ${{ inputs.require-attestation }}
         GH_TOKEN: ${{ inputs.token }}
       run: '"$GITHUB_ACTION_PATH/verify-signed.sh"'

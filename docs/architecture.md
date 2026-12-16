@@ -53,6 +53,11 @@ within the touch window), so the host runs nothing else, and must be physically 
   --deny-self-hosted-runners`. The artifact store trusts any job in the run, including the one
   on the codesign runner, which could overwrite the artifact; provenance binds the bytes to a
   GitHub-hosted build of the allowed workflow at that commit.
+  Without it (`require_attestation: false`, for private repositories on plans without
+  attestations; `verify-signed` with `require-attestation: false`) that binding is gone: whoever
+  controls the codesign runner can swap the artifact for other bytes of the same run, and the
+  approval screen (repository, workflow, tag, commit, file hashes) is the only defense. Compare
+  the hashes with the ones the build job prints on the run page.
 - **No TOCTOU.** `sign-pending` works on its own copy in a 0700 directory, hashes it, shows the
   hash and re-checks it right before signing.
 - **Verify before returning.** Each signed file passes `osslsigncode verify` (chain and

@@ -68,6 +68,13 @@ CODESIGN_HOST=<signing host> scripts/onboard-repo.sh owner/repo [.github/workflo
 It asks for your sudo password on the host and, for a new runner, for the registration token
 it copied to the clipboard. Safe to re-run.
 
+**Private repositories.** Artifact attestations in private repositories need GitHub Enterprise
+Cloud; on GitHub Free, Pro and Team they are public-only. For such a repository pass
+`--no-attestation` to `onboard-repo.sh`, drop the attestation steps from the workflow and set
+`require-attestation: false` on `verify-signed`. The signature then rests on the allowlist, the
+run checks (workflow, tag, commit) and your review of the approval screen, without provenance
+binding the bytes to a GitHub-hosted build; see [docs/architecture.md](docs/architecture.md).
+
 ```yaml
 on:
   push:
