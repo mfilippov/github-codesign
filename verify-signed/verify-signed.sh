@@ -1,15 +1,25 @@
 #!/usr/bin/env bash
 # Check signed PE files against the attested unsigned build. For every file:
 #   1. the unsigned file has build provenance from SIGNER_WORKFLOW at GITHUB_SHA, built on a
-#      GitHub-hosted runner;
+#      GitHub-hosted runner (skipped with REQUIRE_ATTESTATION=false);
 #   2. the signed file has a valid Authenticode signature + timestamp from the certificate
 #      with LEAF_HASH;
 #   3. the signed file without its signature equals the unsigned file, except the PE CheckSum
 #      (recomputed on signing, not covered by Authenticode) and the zero padding to a multiple
 #      of 8 bytes that signing adds before the signature and remove-signature leaves behind.
 # Both directories must contain the same set of files.
-# Env: SIGNED, UNSIGNED, LEAF_HASH, SIGNER_WORKFLOW (optional), GH_TOKEN, GITHUB_*.
+# Env: SIGNED, UNSIGNED, LEAF_HASH, SIGNER_WORKFLOW (optional), REQUIRE_ATTESTATION (true or
+# false, default true), GH_TOKEN, GITHUB_*.
 set -euo pipefail
+
+case ${REQUIRE_ATTESTATION:-true} in
+true) attest=1 ;;
+false)
+    attest=0
+    echo "::warning::require-attestation is false: build provenance of the unsigned files is not checked"
+    ;;
+*) echo "::error::require-attestation must be true or false, not '$REQUIRE_ATTESTATION'"; exit 1 ;;
+esac
 
 workflow=${SIGNER_WORKFLOW:-${GITHUB_WORKFLOW_REF%@*}}
 ca=/etc/ssl/certs/ca-certificates.crt
@@ -43,10 +53,12 @@ while read -r f; do
     *) echo "::error::$f: only PE files (.exe, .dll) are supported"; exit 1 ;;
     esac
 
-    gh attestation verify "$UNSIGNED/$f" --repo "$GITHUB_REPOSITORY" \
-        --signer-workflow "$workflow" --source-digest "$GITHUB_SHA" \
-        --deny-self-hosted-runners >"$tmp/log" 2>&1 ||
-        { cat "$tmp/log"; echo "::error::$f: unsigned build has no valid provenance"; exit 1; }
+    if ((attest)); then
+        gh attestation verify "$UNSIGNED/$f" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$workflow" --source-digest "$GITHUB_SHA" \
+            --deny-self-hosted-runners >"$tmp/log" 2>&1 ||
+            { cat "$tmp/log"; echo "::error::$f: unsigned build has no valid provenance"; exit 1; }
+    fi
 
     osslsigncode verify -in "$SIGNED/$f" -CAfile "$ca" -TSA-CAfile "$ca" \
         -require-leaf-hash "$LEAF_HASH" >"$tmp/log" 2>&1 ||

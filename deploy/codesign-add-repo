@@ -2,10 +2,12 @@
 # Signing host side of onboarding a repository (scripts/onboard-repo.sh calls it over SSH):
 # adds the repository to the sign-pending allowlist and registers its codesign runner.
 #
-#   sudo codesign-add-repo [--no-runner] <owner/repo> [workflow]
+#   sudo codesign-add-repo [--no-runner] [--no-attestation] <owner/repo> [workflow]
 #
 # workflow defaults to .github/workflows/release.yml. Asks for the runner registration token
 # (Settings → Actions → Runners → New self-hosted runner, or the one onboard-repo.sh copied).
+# --no-attestation: for a private repository on a plan without artifact attestations (GitHub
+# Free, Pro, Team); the entry gets require_attestation: false, see docs/architecture.md.
 set -euo pipefail
 
 CONFIG=/home/signer/.config/github-codesign/config.json
@@ -14,8 +16,15 @@ SPOOL=/var/spool/codesign
 
 usage() { sed -n '5s/^#   //p' "$0" >&2; exit 2; }
 
-runner=1
-if [[ ${1:-} == --no-runner ]]; then runner=0; shift; fi
+runner=1 attestation=true
+while [[ ${1:-} == --* ]]; do
+    case $1 in
+    --no-runner) runner=0 ;;
+    --no-attestation) attestation=false ;;
+    *) usage ;;
+    esac
+    shift
+done
 [[ $# -ge 1 && $# -le 2 ]] || usage
 repo=$1 workflow=${2:-.github/workflows/release.yml}
 
@@ -31,14 +40,14 @@ if jq -e --arg r "$repo" '.repos[] | select(.repo == $r)' "$CONFIG" >/dev/null; 
 else
     tmp=$(mktemp "$CONFIG.XXXXXX")
     trap 'rm -f "$tmp"' EXIT
-    jq --arg r "$repo" --arg w "$workflow" \
-        '.repos += [{repo: $r, workflows: [$w], branches: ["v*"], require_attestation: true}]' \
+    jq --arg r "$repo" --arg w "$workflow" --argjson a "$attestation" \
+        '.repos += [{repo: $r, workflows: [$w], branches: ["v*"], require_attestation: $a}]' \
         "$CONFIG" >"$tmp"
     chown --reference="$CONFIG" "$tmp"
     chmod --reference="$CONFIG" "$tmp"
     mv "$tmp" "$CONFIG"
     trap - EXIT
-    echo "Added $repo ($workflow, tags v*) to the allowlist."
+    echo "Added $repo ($workflow, tags v*, require_attestation: $attestation) to the allowlist."
 fi
 
 [[ $runner == 1 ]] || exit 0
